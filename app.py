@@ -785,11 +785,22 @@ components.html("""
 
 
 # ==========================================
-# KEZELŐÁLLOMÁS VÁLTÁS
+# KEZELŐÁLLOMÁS VÁLTÁS (URL-BEN IS TÁROLT)
 # ==========================================
 
+qp_allomas = str(st.query_params.get("allomas", "")).strip().lower()
+
 if "kezeloallomas" not in st.session_state:
-    st.session_state["kezeloallomas"] = "ELÖL"
+    if qp_allomas in ("hatul", "back", "hátul"):
+        st.session_state["kezeloallomas"] = "HÁTUL"
+    elif qp_allomas in ("elol", "front", "elöl"):
+        st.session_state["kezeloallomas"] = "ELÖL"
+    else:
+        st.session_state["kezeloallomas"] = "ELÖL"
+
+cel_qp = "hatul" if st.session_state["kezeloallomas"] == "HÁTUL" else "elol"
+if qp_allomas != cel_qp:
+    st.query_params["allomas"] = cel_qp
 
 with st.container(key="station_switcher"):
 
@@ -803,6 +814,7 @@ with st.container(key="station_switcher"):
             key="station_front"
         ):
             st.session_state["kezeloallomas"] = "ELÖL"
+            st.query_params["allomas"] = "elol"
             st.rerun()
 
     with jobb:
@@ -813,6 +825,7 @@ with st.container(key="station_switcher"):
             key="station_back"
         ):
             st.session_state["kezeloallomas"] = "HÁTUL"
+            st.query_params["allomas"] = "hatul"
             st.rerun()
 
 
@@ -822,8 +835,13 @@ with st.container(key="station_switcher"):
 
 @st.fragment(run_every=1)
 def futo_nezet():
+    aktualis_qp = str(st.query_params.get("allomas", "")).strip().lower()
+    if aktualis_qp in ("hatul", "back", "hátul"):
+        st.session_state["kezeloallomas"] = "HÁTUL"
+    elif aktualis_qp in ("elol", "front", "elöl"):
+        st.session_state["kezeloallomas"] = "ELÖL"
 
-    if st.session_state["kezeloallomas"] == "HÁTUL":
+    if st.session_state.get("kezeloallomas") == "HÁTUL":
         hatso_nezet()
     else:
         elso_nezet()
