@@ -497,7 +497,7 @@ components.html("""
     }
 })();
 </script>
-""", height=0, key="vasalosor_selectbox_helper")
+""", height=0)
 
 
 # ==========================================
@@ -668,8 +668,7 @@ def hatso_nezet():
                     type="audio/mpeg">
             </audio>
             """,
-            height=0,
-            key=f"riasztas_audio_{state.get('riasztas_id', 0)}"
+            height=0
         )
 
         if st.button(
@@ -782,7 +781,7 @@ components.html("""
     }
 })();
 </script>
-""", height=0, key="vasalosor_ui_and_keepalive")
+""", height=0)
 
 
 # ==========================================
