@@ -1,4 +1,3 @@
-
 import streamlit as st
 import json
 import os
@@ -272,12 +271,26 @@ div[data-testid="stSelectbox"] label {
     margin-bottom: 10px !important;
 }
 
-div[data-testid="stSelectbox"] [data-baseweb="select"] > div {
+div[data-testid="stSelectbox"] [data-baseweb="select"] > div,
+div[data-testid="stSelectbox"] [data-baseweb="select"] > div:focus,
+div[data-testid="stSelectbox"] [data-baseweb="select"] > div:focus-within,
+div[data-testid="stSelectbox"] [data-baseweb="select"] > div:active {
     background: #263541 !important;
     border: 2px solid #d9ad50 !important;
+    border-color: #d9ad50 !important;
     border-radius: 13px !important;
     min-height: 65px !important;
     color: #ffffff !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+div[data-testid="stSelectbox"] *,
+div[data-testid="stSelectbox"] *:focus,
+div[data-testid="stSelectbox"] *:focus-visible,
+div[data-testid="stSelectbox"] *:active {
+    outline: none !important;
+    box-shadow: none !important;
 }
 
 div[data-testid="stSelectbox"] [data-baseweb="select"] span {
@@ -390,7 +403,7 @@ div[data-testid="stSelectbox"] svg {
 
 
 # ==========================================
-# BILLENTYŰZET LETILTÁSA
+# BILLENTYŰZET LETILTÁSA ÉS FÓKUSZ KEZELÉS
 # ==========================================
 
 components.html("""
@@ -416,25 +429,75 @@ components.html("""
             });
         }
 
+        function fokuszLevelKivalasztaskor() {
+            const selectBoxes = doc.querySelectorAll(
+                'div[data-testid="stSelectbox"]'
+            );
+
+            selectBoxes.forEach(function (box) {
+                const clickable = box.querySelectorAll(
+                    'input, [role="combobox"], [data-baseweb="select"] > div, button'
+                );
+
+                clickable.forEach(function (el) {
+                    if (!el.dataset.blurBound) {
+                        el.dataset.blurBound = "1";
+                        el.addEventListener("change", function () {
+                            setTimeout(function () {
+                                clickable.forEach(function (item) {
+                                    if (typeof item.blur === "function") {
+                                        item.blur();
+                                    }
+                                });
+                            }, 30);
+                        });
+                    }
+                });
+            });
+        }
+
+        if (!doc.__vasalosorOptionClickBound) {
+            doc.__vasalosorOptionClickBound = true;
+            doc.addEventListener("click", function (ev) {
+                if (ev.target && ev.target.closest('[role="option"]')) {
+                    setTimeout(function () {
+                        const active = doc.activeElement;
+                        if (
+                            active &&
+                            active.closest &&
+                            active.closest('[data-testid="stSelectbox"]') &&
+                            typeof active.blur === "function"
+                        ) {
+                            active.blur();
+                        }
+                    }, 50);
+                }
+            }, true);
+        }
+
         billentyuzetTiltas();
+        fokuszLevelKivalasztaskor();
 
-        const observer = new MutationObserver(function () {
-            billentyuzetTiltas();
-        });
+        if (!doc.__vasalosorSelectObserver) {
+            doc.__vasalosorSelectObserver = new MutationObserver(function () {
+                billentyuzetTiltas();
+                fokuszLevelKivalasztaskor();
+            });
 
-        observer.observe(doc.documentElement, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ["readonly"]
-        });
+            doc.__vasalosorSelectObserver.observe(doc.documentElement, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["readonly"]
+            });
+        }
 
     } catch (error) {
-        console.warn("Billentyűzet tiltása nem sikerült:", error);
+        console.warn("Billentyűzet / fókusz kezelés hiba:", error);
     }
 })();
 </script>
-""", height=0)
+""", height=0, key="vasalosor_selectbox_helper")
 
 
 # ==========================================
@@ -597,13 +660,17 @@ def hatso_nezet():
             unsafe_allow_html=True
         )
 
-        components.html("""
-            <audio autoplay loop>
+        components.html(
+            f"""
+            <audio autoplay loop data-riasztas="{state.get('riasztas_id', 0)}">
                 <source
                     src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3"
                     type="audio/mpeg">
             </audio>
-        """, height=0)
+            """,
+            height=0,
+            key=f"riasztas_audio_{state.get('riasztas_id', 0)}"
+        )
 
         if st.button(
             "✓  KIVÉVE / NYUGTÁZÁS",
@@ -626,14 +693,15 @@ def hatso_nezet():
 
 
 # ==========================================
-# TELJES KÉPERNYŐ GOMB
+# TELJES KÉPERNYŐ GOMB ÉS KAPCSOLAT-FIGYELŐ
 # ==========================================
 
 components.html("""
 <script>
 (function () {
     try {
-        const parentDoc = window.parent.document;
+        const parentWin = window.parent;
+        const parentDoc = parentWin.document;
 
         function fullscreenGomb() {
             let button = parentDoc.getElementById(
@@ -685,12 +753,36 @@ components.html("""
 
         fullscreenGomb();
 
+        if (!parentWin.__vasalosorKeepAliveInstalled) {
+            parentWin.__vasalosorKeepAliveInstalled = true;
+
+            function kapcsolatEllenorzes() {
+                if (parentDoc.hidden) return;
+                const bodyText = parentDoc.body ? parentDoc.body.innerText : "";
+                if (
+                    bodyText.includes("Connection error") ||
+                    bodyText.includes("Disconnected") ||
+                    (bodyText.includes("Please wait") && !parentDoc.querySelector(".work-name"))
+                ) {
+                    parentWin.location.reload();
+                }
+            }
+
+            parentDoc.addEventListener("visibilitychange", function () {
+                if (!parentDoc.hidden) {
+                    kapcsolatEllenorzes();
+                }
+            });
+
+            setInterval(kapcsolatEllenorzes, 15000);
+        }
+
     } catch (error) {
-        console.warn("Fullscreen hiba:", error);
+        console.warn("Fullscreen / keep-alive hiba:", error);
     }
 })();
 </script>
-""", height=0)
+""", height=0, key="vasalosor_ui_and_keepalive")
 
 
 # ==========================================
