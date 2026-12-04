@@ -750,15 +750,8 @@ components.html("""
             }
         }
 
-        function hatsoNezetAktivE() {
-            const subTitle = parentDoc.querySelector(".sub-title");
-            if (!subTitle) return false;
-            return (subTitle.textContent || "").includes("HÁTSÓ KEZELŐÁLLOMÁS");
-        }
-
         function vakTeruletErintes() {
             if (parentDoc.hidden) return;
-            if (!hatsoNezetAktivE()) return;
 
             let ghostDot = parentDoc.getElementById("vasalosor-ghost-touch");
             if (!ghostDot) {
