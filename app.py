@@ -692,7 +692,7 @@ def hatso_nezet():
 
 
 # ==========================================
-# TELJES KÉPERNYŐ GOMB ÉS KAPCSOLAT-FIGYELŐ
+# TELJES KÉPERNYŐ GOMB, VAK ÉRINTÉS ÉS KAPCSOLAT-FIGYELŐ
 # ==========================================
 
 components.html("""
@@ -750,6 +750,65 @@ components.html("""
             }
         }
 
+        function hatsoNezetAktivE() {
+            const subTitle = parentDoc.querySelector(".sub-title");
+            if (!subTitle) return false;
+            return (subTitle.textContent || "").includes("HÁTSÓ KEZELŐÁLLOMÁS");
+        }
+
+        function vakTeruletErintes() {
+            if (parentDoc.hidden) return;
+            if (!hatsoNezetAktivE()) return;
+
+            let ghostDot = parentDoc.getElementById("vasalosor-ghost-touch");
+            if (!ghostDot) {
+                ghostDot = parentDoc.createElement("button");
+                ghostDot.id = "vasalosor-ghost-touch";
+                ghostDot.type = "button";
+                ghostDot.setAttribute("aria-hidden", "true");
+                ghostDot.tabIndex = -1;
+                ghostDot.style.cssText = `
+                    position: fixed;
+                    right: 2px;
+                    bottom: 2px;
+                    width: 2px;
+                    height: 2px;
+                    opacity: 0.01;
+                    pointer-events: none;
+                    border: 0;
+                    padding: 0;
+                    margin: 0;
+                    background: transparent;
+                    z-index: 1;
+                `;
+                parentDoc.body.appendChild(ghostDot);
+            }
+
+            try {
+                ghostDot.dispatchEvent(new PointerEvent("pointerdown", {
+                    bubbles: true,
+                    cancelable: true,
+                    pointerType: "touch"
+                }));
+                ghostDot.dispatchEvent(new MouseEvent("mousedown", {
+                    bubbles: true,
+                    cancelable: true
+                }));
+                ghostDot.dispatchEvent(new MouseEvent("mouseup", {
+                    bubbles: true,
+                    cancelable: true
+                }));
+                ghostDot.dispatchEvent(new MouseEvent("click", {
+                    bubbles: true,
+                    cancelable: true
+                }));
+            } catch (e) {
+                if (typeof ghostDot.click === "function") {
+                    ghostDot.click();
+                }
+            }
+        }
+
         fullscreenGomb();
 
         if (!parentWin.__vasalosorKeepAliveInstalled) {
@@ -770,10 +829,12 @@ components.html("""
             parentDoc.addEventListener("visibilitychange", function () {
                 if (!parentDoc.hidden) {
                     kapcsolatEllenorzes();
+                    vakTeruletErintes();
                 }
             });
 
             setInterval(kapcsolatEllenorzes, 15000);
+            setInterval(vakTeruletErintes, 25000);
         }
 
     } catch (error) {
