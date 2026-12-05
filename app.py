@@ -3,6 +3,8 @@ import json
 import os
 import html
 import base64
+import time
+import threading
 from pathlib import Path
 import streamlit.components.v1 as components
 
@@ -49,6 +51,9 @@ for ceg in CEGEK:
 # ÁLLAPOTKEZELÉS
 # ==========================================
 
+_SAVE_LOCK = threading.Lock()
+
+
 def alap_allapot():
     return {
         "index": 0,
@@ -61,17 +66,13 @@ def alap_allapot():
 
 def save_state(state):
     try:
-        temp_file = str(STATE_FILE) + ".tmp"
+        with _SAVE_LOCK:
+            temp_file = f"{STATE_FILE}.{os.getpid()}.{threading.get_ident()}.tmp"
 
-        with open(temp_file, "w", encoding="utf-8") as f:
-            json.dump(
-                state,
-                f,
-                ensure_ascii=False,
-                indent=4
-            )
+            with open(temp_file, "w", encoding="utf-8") as f:
+                json.dump(state, f, ensure_ascii=False, indent=4)
 
-        os.replace(temp_file, STATE_FILE)
+            os.replace(temp_file, STATE_FILE)
 
     except Exception as e:
         st.error(f"Mentési hiba: {e}")
@@ -98,26 +99,25 @@ def load_state():
     except (ValueError, TypeError):
         state["index"] = 0
 
-    state["index"] = max(
-        0,
-        min(state["index"], len(DEFAULT_LISTA) - 1)
-    )
-
-    state["utolso_darab"] = bool(
-        state.get("utolso_darab", False)
-    )
-
-    state["elvalasztott_ceg"] = str(
-        state.get("elvalasztott_ceg", "")
-    )
+    state["index"] = max(0, min(state["index"], len(DEFAULT_LISTA) - 1))
+    state["utolso_darab"] = bool(state.get("utolso_darab", False))
+    state["elvalasztott_ceg"] = str(state.get("elvalasztott_ceg", ""))
 
     try:
-        state["riasztas_id"] = int(
-            state.get("riasztas_id", 0)
-        )
+        state["riasztas_id"] = int(state.get("riasztas_id", 0))
     except (ValueError, TypeError):
         state["riasztas_id"] = 0
 
+    return state
+
+
+def update_state(**kwargs):
+    """Mindig a friss állapotot tölti be, és csak a megadott mezőket írja."""
+    with _SAVE_LOCK:
+        pass
+    state = load_state()
+    state.update(kwargs)
+    save_state(state)
     return state
 
 
@@ -360,6 +360,17 @@ div[data-testid="stSelectbox"] svg {
     margin-bottom: 5px;
 }
 
+/* Heartbeat jelző – láthatatlan */
+.vs-tick {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    font-size: 1px;
+}
+
 /* ELÖL / HÁTUL KAPCSOLÓ – BAL FELSŐ SAROK */
 
 .st-key-station_switcher {
@@ -481,8 +492,7 @@ def elso_nezet():
     selected_index = DEFAULT_LISTA.index(selected)
 
     if selected_index != state["index"]:
-        state["index"] = selected_index
-        save_state(state)
+        update_state(index=selected_index)
 
     st.markdown(
         f'<div class="work-name">{html.escape(selected)}</div>',
@@ -494,12 +504,13 @@ def elso_nezet():
         type="primary",
         use_container_width=True
     ):
-
-        state["elvalasztott_ceg"] = selected
-        state["utolso_darab"] = True
-        state["riasztas_id"] = state.get("riasztas_id", 0) + 1
-
-        save_state(state)
+        cur = load_state()
+        update_state(
+            index=DEFAULT_LISTA.index(selected),
+            elvalasztott_ceg=selected,
+            utolso_darab=True,
+            riasztas_id=cur.get("riasztas_id", 0) + 1
+        )
         st.rerun()
 
 
@@ -540,13 +551,13 @@ def hatso_nezet():
             unsafe_allow_html=True
         )
 
-        bekuldott_munka = html.escape(
-            state["elvalasztott_ceg"]
-        )
+        bekuldott_munka = html.escape(state["elvalasztott_ceg"])
 
+        # A hangot a háttérben futó figyelő szólaltatja meg (lásd lent),
+        # amíg ez a piros doboz látható. Nincs külső hangfájl.
         st.markdown(
             f"""
-            <div class="alert-box">
+            <div class="alert-box" data-riasztas="{state.get('riasztas_id', 0)}">
                 <div class="work-label">
                     ELVÁLASZTÓ BEKÜLDVE
                 </div>
@@ -558,27 +569,12 @@ def hatso_nezet():
             unsafe_allow_html=True
         )
 
-        components.html(
-            f"""
-            <audio autoplay loop data-riasztas="{state.get('riasztas_id', 0)}">
-                <source
-                    src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3"
-                    type="audio/mpeg">
-            </audio>
-            """,
-            height=0
-        )
-
         if st.button(
             "✓  KIVÉVE / NYUGTÁZÁS",
             type="primary",
             use_container_width=True
         ):
-
-            state["utolso_darab"] = False
-            state["elvalasztott_ceg"] = ""
-
-            save_state(state)
+            update_state(utolso_darab=False, elvalasztott_ceg="")
             st.rerun()
 
     else:
@@ -590,192 +586,139 @@ def hatso_nezet():
 
 
 # ==========================================
-# TELJES KÉPERNYŐ GOMB, VAK ÉRINTÉS ÉS KAPCSOLAT-FIGYELŐ
+# HÁTTÉRFIGYELŐ: TELJES KÉPERNYŐ, BILLENTYŰZET-TILTÁS,
+# KIJELZŐ ÉBREN TARTÁSA, RIASZTÓ HANG, ÖNGYÓGYÍTÓ ÚJRATÖLTÉS
 # ==========================================
 
 components.html("""
 <script>
 (function () {
-    try {
-        const parentWin = window.parent;
-        const parentDoc = parentWin.document;
+    let parentDoc;
+    try { parentDoc = window.parent.document; } catch (e) { return; }
+    if (parentDoc.getElementById("vasalosor-core")) return;
 
-        function fullscreenGomb() {
-            let button = parentDoc.getElementById(
-                "vasalosor-fullscreen-button"
-            );
+    function core() {
+        if (window.__vsCore) return;
+        window.__vsCore = true;
+        const doc = document;
 
-            if (!button) {
-                button = parentDoc.createElement("button");
-                button.id = "vasalosor-fullscreen-button";
-                button.type = "button";
-                button.innerHTML = "⛶";
-                button.title = "Teljes képernyő be / ki";
-
-                button.style.cssText = `
-                    position: fixed;
-                    left: 12px;
-                    bottom: calc(12px + env(safe-area-inset-bottom));
-                    width: 42px;
-                    height: 42px;
-                    border-radius: 50%;
-                    border: 1px solid rgba(220,190,120,0.45);
-                    background: rgba(28,39,49,0.88);
-                    color: #e8bd62;
-                    font-size: 25px;
-                    line-height: 1;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    z-index: 2147483647;
-                    cursor: pointer;
-                    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
-                `;
-
-                parentDoc.body.appendChild(button);
-
-                button.addEventListener("click", async function () {
-                    try {
-                        if (!parentDoc.fullscreenElement) {
-                            await parentDoc.documentElement.requestFullscreen();
-                        } else {
-                            await parentDoc.exitFullscreen();
-                        }
-                    } catch (error) {
-                        console.warn("Fullscreen nem érhető el:", error);
-                    }
-                });
-            }
-        }
-
-        function billentyuzetTiltas() {
-            const mezok = parentDoc.querySelectorAll(
-                'div[data-testid="stSelectbox"] input'
-            );
-
-            mezok.forEach(function (mezo) {
-                mezo.readOnly = true;
-                mezo.setAttribute("readonly", "readonly");
-                mezo.setAttribute("inputmode", "none");
-                mezo.inputMode = "none";
-                mezo.setAttribute("autocomplete", "off");
-                mezo.setAttribute("autocorrect", "off");
-                mezo.setAttribute("spellcheck", "false");
-            });
-        }
-
-        function vakTeruletErintes() {
-            if (parentDoc.hidden) return;
-
-            let ghostDot = parentDoc.getElementById("vasalosor-ghost-touch");
-            if (!ghostDot) {
-                ghostDot = parentDoc.createElement("button");
-                ghostDot.id = "vasalosor-ghost-touch";
-                ghostDot.type = "button";
-                ghostDot.setAttribute("aria-hidden", "true");
-                ghostDot.tabIndex = -1;
-                ghostDot.style.cssText = `
-                    position: fixed;
-                    right: 2px;
-                    bottom: 2px;
-                    width: 2px;
-                    height: 2px;
-                    opacity: 0.01;
-                    pointer-events: none;
-                    border: 0;
-                    padding: 0;
-                    margin: 0;
-                    background: transparent;
-                    z-index: 1;
-                `;
-                parentDoc.body.appendChild(ghostDot);
-            }
-
+        // ---------- Teljes képernyő gomb ----------
+        const fb = doc.createElement("button");
+        fb.type = "button";
+        fb.innerHTML = "⛶";
+        fb.title = "Teljes képernyő be / ki";
+        fb.style.cssText = "position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:42px;height:42px;border-radius:50%;border:1px solid rgba(220,190,120,0.45);background:rgba(28,39,49,0.88);color:#e8bd62;font-size:25px;line-height:1;display:flex;align-items:center;justify-content:center;z-index:2147483647;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,0.35);";
+        doc.body.appendChild(fb);
+        fb.addEventListener("click", async function () {
             try {
-                ghostDot.dispatchEvent(new PointerEvent("pointerdown", {
-                    bubbles: true,
-                    cancelable: true,
-                    pointerType: "touch"
-                }));
-                ghostDot.dispatchEvent(new MouseEvent("mousedown", {
-                    bubbles: true,
-                    cancelable: true
-                }));
-                ghostDot.dispatchEvent(new MouseEvent("mouseup", {
-                    bubbles: true,
-                    cancelable: true
-                }));
-                ghostDot.dispatchEvent(new MouseEvent("click", {
-                    bubbles: true,
-                    cancelable: true
-                }));
-            } catch (e) {
-                if (typeof ghostDot.click === "function") {
-                    ghostDot.click();
-                }
-            }
-        }
+                if (!doc.fullscreenElement) await doc.documentElement.requestFullscreen();
+                else await doc.exitFullscreen();
+            } catch (e) {}
+        });
 
-        fullscreenGomb();
-        billentyuzetTiltas();
-
-        if (!parentWin.__vasalosorKeepAliveInstalled) {
-            parentWin.__vasalosorKeepAliveInstalled = true;
-            parentWin.__vasalosorConnFailCount = 0;
-            if (!parentWin.__vasalosorHatsoLastReload) {
-                parentWin.__vasalosorHatsoLastReload = Date.now();
-            }
-
-            function kapcsolatEllenorzes() {
-                if (parentDoc.hidden) return;
-                billentyuzetTiltas();
-                const bodyText = parentDoc.body ? parentDoc.body.innerText : "";
-                const explicitError = (
-                    bodyText.includes("Connection error") ||
-                    bodyText.includes("Disconnected")
-                );
-
-                if (explicitError) {
-                    parentWin.__vasalosorConnFailCount += 1;
-                    if (parentWin.__vasalosorConnFailCount >= 2) {
-                        parentWin.__vasalosorConnFailCount = 0;
-                        parentWin.__vasalosorHatsoLastReload = Date.now();
-                        parentWin.location.reload();
-                    }
-                } else {
-                    parentWin.__vasalosorConnFailCount = 0;
-                }
-            }
-
-            function hatsoIdoszakosFrissites() {
-                if (parentDoc.hidden) return;
-                const subTitle = parentDoc.querySelector(".sub-title");
-                const hatsoAktiv = subTitle && (subTitle.textContent || "").includes("HÁTSÓ KEZELŐÁLLOMÁS");
-                const riasztasAktiv = Boolean(parentDoc.querySelector(".alert-box"));
-                const elteltMs = Date.now() - (parentWin.__vasalosorHatsoLastReload || Date.now());
-
-                if (hatsoAktiv && !riasztasAktiv && elteltMs >= 780000) {
-                    parentWin.__vasalosorHatsoLastReload = Date.now();
-                    parentWin.location.reload();
-                }
-            }
-
-            parentDoc.addEventListener("visibilitychange", function () {
-                if (!parentDoc.hidden) {
-                    kapcsolatEllenorzes();
-                    vakTeruletErintes();
-                    hatsoIdoszakosFrissites();
-                }
+        // ---------- Billentyűzet soha ne ugorjon fel ----------
+        const SEL = 'div[data-testid="stSelectbox"] input';
+        function lockAll() {
+            doc.querySelectorAll(SEL).forEach(function (m) {
+                if (m.readOnly && m.getAttribute("inputmode") === "none") return;
+                m.readOnly = true;
+                m.setAttribute("readonly", "readonly");
+                m.setAttribute("inputmode", "none");
+                m.setAttribute("autocomplete", "off");
+                m.setAttribute("autocorrect", "off");
+                m.setAttribute("spellcheck", "false");
             });
-
-            setInterval(kapcsolatEllenorzes, 15000);
-            setInterval(vakTeruletErintes, 25000);
-            setInterval(hatsoIdoszakosFrissites, 30000);
         }
+        lockAll();
+        new MutationObserver(lockAll).observe(doc.body, {childList: true, subtree: true});
+        doc.addEventListener("focusin", lockAll, true);
 
-    } catch (error) {
-        console.warn("Fullscreen / keep-alive hiba:", error);
+        // ---------- Kijelző ébren tartása ----------
+        let wl = null;
+        async function wake() {
+            try {
+                if (navigator.wakeLock && !doc.hidden && !wl) {
+                    wl = await navigator.wakeLock.request("screen");
+                    wl.addEventListener("release", function () { wl = null; });
+                }
+            } catch (e) { wl = null; }
+        }
+        wake();
+        setInterval(wake, 20000);
+
+        // ---------- Riasztó hang (beépített, internet nélkül) ----------
+        let ctx = null;
+        function getCtx() {
+            if (!ctx) {
+                const C = window.AudioContext || window.webkitAudioContext;
+                if (!C) return null;
+                ctx = new C();
+            }
+            return ctx;
+        }
+        function unlock() {
+            try {
+                const c = getCtx();
+                if (c && c.state !== "running") c.resume();
+            } catch (e) {}
+        }
+        ["pointerdown", "touchstart", "mousedown", "click", "keydown"].forEach(function (ev) {
+            doc.addEventListener(ev, unlock, true);
+        });
+        function tone(c, freq, start, dur) {
+            const o = c.createOscillator();
+            const g = c.createGain();
+            o.type = "square";
+            o.frequency.value = freq;
+            g.gain.setValueAtTime(0.0001, start);
+            g.gain.exponentialRampToValueAtTime(0.35, start + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+            o.connect(g);
+            g.connect(c.destination);
+            o.start(start);
+            o.stop(start + dur + 0.05);
+        }
+        function beep() {
+            try {
+                const c = getCtx();
+                if (!c) return;
+                if (c.state !== "running") { c.resume(); }
+                if (c.state !== "running") return;
+                const t = c.currentTime;
+                tone(c, 880, t, 0.25);
+                tone(c, 660, t + 0.3, 0.25);
+            } catch (e) {}
+        }
+        setInterval(function () {
+            if (doc.querySelector(".alert-box")) beep();
+        }, 800);
+
+        // ---------- Heartbeat: ha elakad a frissítés, újratölt ----------
+        let last = "", lastChange = Date.now();
+        setInterval(function () {
+            if (doc.hidden) return;
+            const el = doc.querySelector(".vs-tick");
+            const v = el ? (el.textContent || "").trim() : "";
+            if (v && v !== last) { last = v; lastChange = Date.now(); return; }
+            if (Date.now() - lastChange > 30000) {
+                lastChange = Date.now();
+                window.location.reload();
+            }
+        }, 5000);
+
+        doc.addEventListener("visibilitychange", function () {
+            if (!doc.hidden) {
+                lastChange = Date.now();
+                wake();
+                unlock();
+            }
+        });
     }
+
+    const s = parentDoc.createElement("script");
+    s.id = "vasalosor-core";
+    s.textContent = "(" + core.toString() + ")();";
+    parentDoc.head.appendChild(s);
 })();
 </script>
 """, height=0)
@@ -832,6 +775,12 @@ with st.container(key="station_switcher"):
 
 @st.fragment(run_every=1)
 def futo_nezet():
+    # Heartbeat: minden másodpercben változik, a háttérfigyelő ezt nézi
+    st.markdown(
+        f'<div class="vs-tick">{time.time():.2f}</div>',
+        unsafe_allow_html=True
+    )
+
     aktualis_qp = str(st.query_params.get("allomas", "")).strip().lower()
     if aktualis_qp in ("hatul", "back", "hátul"):
         st.session_state["kezeloallomas"] = "HÁTUL"
