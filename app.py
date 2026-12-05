@@ -661,48 +661,6 @@ components.html("""
                 mezo.setAttribute("autocomplete", "off");
                 mezo.setAttribute("autocorrect", "off");
                 mezo.setAttribute("spellcheck", "false");
-                mezo.setAttribute("tabindex", "-1");
-
-                if (!mezo.dataset.noKeyboardBound) {
-                    mezo.dataset.noKeyboardBound = "1";
-                    mezo.addEventListener("focus", function () {
-                        mezo.readOnly = true;
-                        mezo.setAttribute("readonly", "readonly");
-                        mezo.setAttribute("inputmode", "none");
-                        setTimeout(function () {
-                            if (parentDoc.activeElement === mezo && typeof mezo.blur === "function") {
-                                mezo.blur();
-                            }
-                        }, 0);
-                    }, true);
-                }
-            });
-        }
-
-        function fokuszLevelKivalasztaskor() {
-            const selectBoxes = parentDoc.querySelectorAll(
-                'div[data-testid="stSelectbox"]'
-            );
-
-            selectBoxes.forEach(function (box) {
-                const clickable = box.querySelectorAll(
-                    'input, [role="combobox"], [data-baseweb="select"] > div, button'
-                );
-
-                clickable.forEach(function (el) {
-                    if (!el.dataset.blurBound) {
-                        el.dataset.blurBound = "1";
-                        el.addEventListener("change", function () {
-                            setTimeout(function () {
-                                clickable.forEach(function (item) {
-                                    if (typeof item.blur === "function") {
-                                        item.blur();
-                                    }
-                                });
-                            }, 30);
-                        });
-                    }
-                });
             });
         }
 
@@ -760,40 +718,6 @@ components.html("""
 
         fullscreenGomb();
         billentyuzetTiltas();
-        fokuszLevelKivalasztaskor();
-
-        if (!parentDoc.__vasalosorOptionClickBound) {
-            parentDoc.__vasalosorOptionClickBound = true;
-            parentDoc.addEventListener("click", function (ev) {
-                if (ev.target && ev.target.closest('[role="option"]')) {
-                    setTimeout(function () {
-                        const active = parentDoc.activeElement;
-                        if (
-                            active &&
-                            active.closest &&
-                            active.closest('[data-testid="stSelectbox"]') &&
-                            typeof active.blur === "function"
-                        ) {
-                            active.blur();
-                        }
-                    }, 50);
-                }
-            }, true);
-        }
-
-        if (!parentDoc.__vasalosorSelectObserver) {
-            parentDoc.__vasalosorSelectObserver = new MutationObserver(function () {
-                billentyuzetTiltas();
-                fokuszLevelKivalasztaskor();
-            });
-
-            parentDoc.__vasalosorSelectObserver.observe(parentDoc.documentElement, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ["readonly", "tabindex", "inputmode"]
-            });
-        }
 
         if (!parentWin.__vasalosorKeepAliveInstalled) {
             parentWin.__vasalosorKeepAliveInstalled = true;
@@ -804,6 +728,7 @@ components.html("""
 
             function kapcsolatEllenorzes() {
                 if (parentDoc.hidden) return;
+                billentyuzetTiltas();
                 const bodyText = parentDoc.body ? parentDoc.body.innerText : "";
                 const explicitError = (
                     bodyText.includes("Connection error") ||
@@ -829,7 +754,6 @@ components.html("""
                 const riasztasAktiv = Boolean(parentDoc.querySelector(".alert-box"));
                 const elteltMs = Date.now() - (parentWin.__vasalosorHatsoLastReload || Date.now());
 
-                // 13 perc = 780000 ms; csak hátul és riasztásmentes állapotban frissít
                 if (hatsoAktiv && !riasztasAktiv && elteltMs >= 780000) {
                     parentWin.__vasalosorHatsoLastReload = Date.now();
                     parentWin.location.reload();
