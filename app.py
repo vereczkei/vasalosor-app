@@ -661,18 +661,45 @@ components.html("""
 
         function billentyuzetTiltas() {
             const mezok = parentDoc.querySelectorAll(
-                'div[data-testid="stSelectbox"] input'
+                'div[data-testid="stSelectbox"] input, div[data-testid="stSelectbox"] [contenteditable="true"]'
             );
 
             mezok.forEach(function (mezo) {
-                if (!mezo.hasAttribute("readonly")) {
-                    mezo.setAttribute("readonly", "readonly");
-                }
-
+                mezo.readOnly = true;
+                mezo.setAttribute("readonly", "readonly");
                 mezo.setAttribute("inputmode", "none");
+                mezo.inputMode = "none";
                 mezo.setAttribute("autocomplete", "off");
                 mezo.setAttribute("autocorrect", "off");
+                mezo.setAttribute("autocapitalize", "off");
                 mezo.setAttribute("spellcheck", "false");
+                mezo.setAttribute("tabindex", "-1");
+
+                if (!mezo.dataset.noKeyboardBound) {
+                    mezo.dataset.noKeyboardBound = "1";
+
+                    const blokkol = function () {
+                        mezo.readOnly = true;
+                        mezo.setAttribute("readonly", "readonly");
+                        mezo.setAttribute("inputmode", "none");
+                        if (typeof mezo.blur === "function") {
+                            setTimeout(function () {
+                                if (parentDoc.activeElement === mezo) {
+                                    mezo.blur();
+                                }
+                            }, 0);
+                        }
+                    };
+
+                    mezo.addEventListener("focus", blokkol, true);
+                    mezo.addEventListener("pointerdown", blokkol, true);
+                    mezo.addEventListener("touchstart", blokkol, { passive: true, capture: true });
+                    mezo.addEventListener("keydown", function (e) {
+                        if (e.key !== "Tab" && e.key !== "Escape") {
+                            e.preventDefault();
+                        }
+                    }, true);
+                }
             });
         }
 
@@ -788,7 +815,7 @@ components.html("""
                 childList: true,
                 subtree: true,
                 attributes: true,
-                attributeFilter: ["readonly"]
+                attributeFilter: ["readonly", "tabindex", "inputmode"]
             });
         }
 
