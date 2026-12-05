@@ -403,104 +403,6 @@ div[data-testid="stSelectbox"] svg {
 
 
 # ==========================================
-# BILLENTYŰZET LETILTÁSA ÉS FÓKUSZ KEZELÉS
-# ==========================================
-
-components.html("""
-<script>
-(function () {
-    try {
-        const doc = window.parent.document;
-
-        function billentyuzetTiltas() {
-            const mezok = doc.querySelectorAll(
-                'div[data-testid="stSelectbox"] input'
-            );
-
-            mezok.forEach(function (mezo) {
-                if (!mezo.hasAttribute("readonly")) {
-                    mezo.setAttribute("readonly", "readonly");
-                }
-
-                mezo.setAttribute("inputmode", "none");
-                mezo.setAttribute("autocomplete", "off");
-                mezo.setAttribute("autocorrect", "off");
-                mezo.setAttribute("spellcheck", "false");
-            });
-        }
-
-        function fokuszLevelKivalasztaskor() {
-            const selectBoxes = doc.querySelectorAll(
-                'div[data-testid="stSelectbox"]'
-            );
-
-            selectBoxes.forEach(function (box) {
-                const clickable = box.querySelectorAll(
-                    'input, [role="combobox"], [data-baseweb="select"] > div, button'
-                );
-
-                clickable.forEach(function (el) {
-                    if (!el.dataset.blurBound) {
-                        el.dataset.blurBound = "1";
-                        el.addEventListener("change", function () {
-                            setTimeout(function () {
-                                clickable.forEach(function (item) {
-                                    if (typeof item.blur === "function") {
-                                        item.blur();
-                                    }
-                                });
-                            }, 30);
-                        });
-                    }
-                });
-            });
-        }
-
-        if (!doc.__vasalosorOptionClickBound) {
-            doc.__vasalosorOptionClickBound = true;
-            doc.addEventListener("click", function (ev) {
-                if (ev.target && ev.target.closest('[role="option"]')) {
-                    setTimeout(function () {
-                        const active = doc.activeElement;
-                        if (
-                            active &&
-                            active.closest &&
-                            active.closest('[data-testid="stSelectbox"]') &&
-                            typeof active.blur === "function"
-                        ) {
-                            active.blur();
-                        }
-                    }, 50);
-                }
-            }, true);
-        }
-
-        billentyuzetTiltas();
-        fokuszLevelKivalasztaskor();
-
-        if (!doc.__vasalosorSelectObserver) {
-            doc.__vasalosorSelectObserver = new MutationObserver(function () {
-                billentyuzetTiltas();
-                fokuszLevelKivalasztaskor();
-            });
-
-            doc.__vasalosorSelectObserver.observe(doc.documentElement, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ["readonly"]
-            });
-        }
-
-    } catch (error) {
-        console.warn("Billentyűzet / fókusz kezelés hiba:", error);
-    }
-})();
-</script>
-""", height=0)
-
-
-# ==========================================
 # LOGÓ ÉS CÍM
 # ==========================================
 
@@ -569,10 +471,16 @@ def elso_nezet():
         unsafe_allow_html=True
     )
 
+    expected_item = DEFAULT_LISTA[state["index"]]
     if "aktualis_selectbox" not in st.session_state:
-        st.session_state["aktualis_selectbox"] = DEFAULT_LISTA[
-            state["index"]
-        ]
+        st.session_state["aktualis_selectbox"] = expected_item
+    elif (
+        st.session_state.get("utolso_mentett_index") != state["index"]
+        and st.session_state["aktualis_selectbox"] != expected_item
+    ):
+        st.session_state["aktualis_selectbox"] = expected_item
+
+    st.session_state["utolso_mentett_index"] = state["index"]
 
     selected = st.selectbox(
         "Kérlek válassz!",
@@ -584,6 +492,7 @@ def elso_nezet():
 
     if selected_index != state["index"]:
         state["index"] = selected_index
+        st.session_state["utolso_mentett_index"] = selected_index
         save_state(state)
 
     st.markdown(
@@ -750,6 +659,50 @@ components.html("""
             }
         }
 
+        function billentyuzetTiltas() {
+            const mezok = parentDoc.querySelectorAll(
+                'div[data-testid="stSelectbox"] input'
+            );
+
+            mezok.forEach(function (mezo) {
+                if (!mezo.hasAttribute("readonly")) {
+                    mezo.setAttribute("readonly", "readonly");
+                }
+
+                mezo.setAttribute("inputmode", "none");
+                mezo.setAttribute("autocomplete", "off");
+                mezo.setAttribute("autocorrect", "off");
+                mezo.setAttribute("spellcheck", "false");
+            });
+        }
+
+        function fokuszLevelKivalasztaskor() {
+            const selectBoxes = parentDoc.querySelectorAll(
+                'div[data-testid="stSelectbox"]'
+            );
+
+            selectBoxes.forEach(function (box) {
+                const clickable = box.querySelectorAll(
+                    'input, [role="combobox"], [data-baseweb="select"] > div, button'
+                );
+
+                clickable.forEach(function (el) {
+                    if (!el.dataset.blurBound) {
+                        el.dataset.blurBound = "1";
+                        el.addEventListener("change", function () {
+                            setTimeout(function () {
+                                clickable.forEach(function (item) {
+                                    if (typeof item.blur === "function") {
+                                        item.blur();
+                                    }
+                                });
+                            }, 30);
+                        });
+                    }
+                });
+            });
+        }
+
         function vakTeruletErintes() {
             if (parentDoc.hidden) return;
 
@@ -803,18 +756,79 @@ components.html("""
         }
 
         fullscreenGomb();
+        billentyuzetTiltas();
+        fokuszLevelKivalasztaskor();
+
+        if (!parentDoc.__vasalosorOptionClickBound) {
+            parentDoc.__vasalosorOptionClickBound = true;
+            parentDoc.addEventListener("click", function (ev) {
+                if (ev.target && ev.target.closest('[role="option"]')) {
+                    setTimeout(function () {
+                        const active = parentDoc.activeElement;
+                        if (
+                            active &&
+                            active.closest &&
+                            active.closest('[data-testid="stSelectbox"]') &&
+                            typeof active.blur === "function"
+                        ) {
+                            active.blur();
+                        }
+                    }, 50);
+                }
+            }, true);
+        }
+
+        if (!parentDoc.__vasalosorSelectObserver) {
+            parentDoc.__vasalosorSelectObserver = new MutationObserver(function () {
+                billentyuzetTiltas();
+                fokuszLevelKivalasztaskor();
+            });
+
+            parentDoc.__vasalosorSelectObserver.observe(parentDoc.documentElement, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["readonly"]
+            });
+        }
 
         if (!parentWin.__vasalosorKeepAliveInstalled) {
             parentWin.__vasalosorKeepAliveInstalled = true;
+            parentWin.__vasalosorConnFailCount = 0;
+            if (!parentWin.__vasalosorHatsoLastReload) {
+                parentWin.__vasalosorHatsoLastReload = Date.now();
+            }
 
             function kapcsolatEllenorzes() {
                 if (parentDoc.hidden) return;
                 const bodyText = parentDoc.body ? parentDoc.body.innerText : "";
-                if (
+                const explicitError = (
                     bodyText.includes("Connection error") ||
-                    bodyText.includes("Disconnected") ||
-                    (bodyText.includes("Please wait") && !parentDoc.querySelector(".work-name"))
-                ) {
+                    bodyText.includes("Disconnected")
+                );
+
+                if (explicitError) {
+                    parentWin.__vasalosorConnFailCount += 1;
+                    if (parentWin.__vasalosorConnFailCount >= 2) {
+                        parentWin.__vasalosorConnFailCount = 0;
+                        parentWin.__vasalosorHatsoLastReload = Date.now();
+                        parentWin.location.reload();
+                    }
+                } else {
+                    parentWin.__vasalosorConnFailCount = 0;
+                }
+            }
+
+            function hatsoIdoszakosFrissites() {
+                if (parentDoc.hidden) return;
+                const subTitle = parentDoc.querySelector(".sub-title");
+                const hatsoAktiv = subTitle && (subTitle.textContent || "").includes("HÁTSÓ KEZELŐÁLLOMÁS");
+                const riasztasAktiv = Boolean(parentDoc.querySelector(".alert-box"));
+                const elteltMs = Date.now() - (parentWin.__vasalosorHatsoLastReload || Date.now());
+
+                // 13 perc = 780000 ms; csak hátul és riasztásmentes állapotban frissít
+                if (hatsoAktiv && !riasztasAktiv && elteltMs >= 780000) {
+                    parentWin.__vasalosorHatsoLastReload = Date.now();
                     parentWin.location.reload();
                 }
             }
@@ -823,11 +837,13 @@ components.html("""
                 if (!parentDoc.hidden) {
                     kapcsolatEllenorzes();
                     vakTeruletErintes();
+                    hatsoIdoszakosFrissites();
                 }
             });
 
             setInterval(kapcsolatEllenorzes, 15000);
             setInterval(vakTeruletErintes, 25000);
+            setInterval(hatsoIdoszakosFrissites, 30000);
         }
 
     } catch (error) {
