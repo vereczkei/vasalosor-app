@@ -471,20 +471,10 @@ def elso_nezet():
         unsafe_allow_html=True
     )
 
-    expected_item = DEFAULT_LISTA[state["index"]]
-    if "aktualis_selectbox" not in st.session_state:
-        st.session_state["aktualis_selectbox"] = expected_item
-    elif (
-        st.session_state.get("utolso_mentett_index") != state["index"]
-        and st.session_state["aktualis_selectbox"] != expected_item
-    ):
-        st.session_state["aktualis_selectbox"] = expected_item
-
-    st.session_state["utolso_mentett_index"] = state["index"]
-
     selected = st.selectbox(
         "Kérlek válassz!",
         DEFAULT_LISTA,
+        index=state["index"],
         key="aktualis_selectbox"
     )
 
@@ -492,7 +482,6 @@ def elso_nezet():
 
     if selected_index != state["index"]:
         state["index"] = selected_index
-        st.session_state["utolso_mentett_index"] = selected_index
         save_state(state)
 
     st.markdown(
@@ -661,7 +650,7 @@ components.html("""
 
         function billentyuzetTiltas() {
             const mezok = parentDoc.querySelectorAll(
-                'div[data-testid="stSelectbox"] input, div[data-testid="stSelectbox"] [contenteditable="true"]'
+                'div[data-testid="stSelectbox"] input'
             );
 
             mezok.forEach(function (mezo) {
@@ -671,33 +660,20 @@ components.html("""
                 mezo.inputMode = "none";
                 mezo.setAttribute("autocomplete", "off");
                 mezo.setAttribute("autocorrect", "off");
-                mezo.setAttribute("autocapitalize", "off");
                 mezo.setAttribute("spellcheck", "false");
                 mezo.setAttribute("tabindex", "-1");
 
                 if (!mezo.dataset.noKeyboardBound) {
                     mezo.dataset.noKeyboardBound = "1";
-
-                    const blokkol = function () {
+                    mezo.addEventListener("focus", function () {
                         mezo.readOnly = true;
                         mezo.setAttribute("readonly", "readonly");
                         mezo.setAttribute("inputmode", "none");
-                        if (typeof mezo.blur === "function") {
-                            setTimeout(function () {
-                                if (parentDoc.activeElement === mezo) {
-                                    mezo.blur();
-                                }
-                            }, 0);
-                        }
-                    };
-
-                    mezo.addEventListener("focus", blokkol, true);
-                    mezo.addEventListener("pointerdown", blokkol, true);
-                    mezo.addEventListener("touchstart", blokkol, { passive: true, capture: true });
-                    mezo.addEventListener("keydown", function (e) {
-                        if (e.key !== "Tab" && e.key !== "Escape") {
-                            e.preventDefault();
-                        }
+                        setTimeout(function () {
+                            if (parentDoc.activeElement === mezo && typeof mezo.blur === "function") {
+                                mezo.blur();
+                            }
+                        }, 0);
                     }, true);
                 }
             });
